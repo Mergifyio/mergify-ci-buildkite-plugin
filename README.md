@@ -1,6 +1,6 @@
 # Mergify CI Buildkite Plugin
 
-A Buildkite plugin for integrating with [Mergify CI Insights](https://mergify.com) — upload JUnit test reports, detect pull request scopes, and upload scopes to Mergify Merge Queue.
+A Buildkite plugin for [Mergify](https://mergify.com): upload JUnit test reports to [Mergify Test Engine](https://docs.mergify.com/test-engine/), detect pull request scopes, and upload scopes to Mergify Merge Queue.
 
 ## Authentication
 
@@ -70,7 +70,7 @@ than Python, see [Requirements](#requirements).
 
 ### `junit-process`
 
-Process JUnit XML test reports and upload them to Mergify CI Insights. Detects silent test failures automatically using the step's exit code.
+Process JUnit XML test reports and upload them to Mergify Test Engine. Detects silent test failures automatically using the step's exit code.
 
 ```yaml
 steps:
