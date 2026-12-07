@@ -12,6 +12,12 @@ steps:
           report_path: "zfixtures/junit_example.xml"
           mergify_api_url: "http://localhost:1080"
 
+  - label: ":mag: Test git-refs"
+    command: 'echo "base=$$MERGIFY_GIT_REFS_BASE head=$$MERGIFY_GIT_REFS_HEAD"'
+    plugins:
+      - mergifyio/mergify-ci#${BUILDKITE_COMMIT}:
+          action: git-refs
+
   - label: ":mag: Test scopes-git-refs"
     key: test-git-refs
     plugins:
