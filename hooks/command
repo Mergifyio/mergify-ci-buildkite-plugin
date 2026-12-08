@@ -23,6 +23,11 @@ case "$ACTION" in
     source "${DIR}/../lib/scopes.sh"
     run_scopes_upload
     ;;
+  git-refs)
+    # shellcheck source=lib/git_refs.sh
+    source "${DIR}/../lib/git_refs.sh"
+    run_git_refs
+    ;;
   junit-process)
     # Fall through: execute the user's original command.
     # The plugin's post-command hook will handle JUnit processing.
@@ -30,7 +35,7 @@ case "$ACTION" in
     ;;
   *)
     log_error "Unsupported action: $ACTION"
-    log_detail "Valid actions are: junit-process, scopes, scopes-git-refs, scopes-upload"
+    log_detail "Valid actions are: git-refs, junit-process, scopes, scopes-git-refs, scopes-upload"
     exit 1
     ;;
 esac

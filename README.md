@@ -1,6 +1,6 @@
 # Mergify CI Buildkite Plugin
 
-A Buildkite plugin for [Mergify](https://mergify.com): upload JUnit test reports to [Mergify Test Engine](https://docs.mergify.com/test-engine/), detect pull request scopes, and upload scopes to Mergify Merge Queue.
+A Buildkite plugin for [Mergify](https://mergify.com): upload JUnit test reports to [Mergify Test Engine](https://docs.mergify.com/test-engine/), give a step the git refs to diff, detect pull request scopes, and upload scopes to Mergify Merge Queue.
 
 ## Authentication
 
@@ -82,6 +82,40 @@ steps:
           report_path: "reports/*.xml"
 ```
 
+### `git-refs`
+
+A check that reads the changes of a pull request rather than the whole tree,
+such as a secret scan, a dependency audit or a linter on the changed files,
+needs a base to diff from. `action: git-refs` runs the step's command with it
+in `MERGIFY_GIT_REFS_BASE`, the commit to diff to in `MERGIFY_GIT_REFS_HEAD`,
+and where they come from in `MERGIFY_GIT_REFS_SOURCE`:
+
+```yaml
+steps:
+  - label: "Scan the changed files"
+    command: git diff --name-only "$$MERGIFY_GIT_REFS_BASE" "$$MERGIFY_GIT_REFS_HEAD"
+    plugins:
+      - mergifyio/mergify-ci#v33:
+          action: git-refs
+```
+
+On a merge queue batch built on other batches, the base is the commit of the
+base branch below all of them. A batch that passes can merge the batches it
+was built on along with its own pull requests, so the diff from that base
+holds every pull request its checks clear. On any other build, the refs are
+the ones `scopes-git-refs` gives.
+
+The refs go to this step's command only: the action writes no meta-data, so
+the `mergify-ci.base` a `scopes-git-refs` step sets keeps the base scope
+detection compares from. On Buildkite, `mergify ci git-refs`, when run in a
+step's own command, writes its refs to those keys, so read the variables above
+rather than running it there.
+
+The action needs mergify-cli 2026.11.20 or later, and fails the step with an
+older one: if you set `mergify_cli_version`, set that version or a later one.
+The step runs its command with `BUILDKITE_SHELL`, as the agent does, and fails
+when it has none.
+
 ### `scopes`
 
 Detect which code scopes are affected by a pull request and upload them to the Mergify API. A Buildkite annotation is created to display the detected scopes directly on the build page.
@@ -161,7 +195,7 @@ steps:
 
 Return the merge-queue-aware base and head SHAs. Results are stored as Buildkite meta-data (`mergify-ci.base`, `mergify-ci.head`) for use by subsequent steps.
 
-The base is the one scope detection compares from, for a build tool that computes the scopes itself (`nx affected`, Bazel, Pants, Turborepo). On a merge queue batch built on other batches, that is the top of those batches, so a diff from it holds the batch's own pull requests.
+The base is the one scope detection compares from, for a build tool that computes the scopes itself (`nx affected`, Bazel, Pants, Turborepo). On a merge queue batch built on other batches, that is the top of those batches, so a diff from it holds the batch's own pull requests. For a check that diffs every pull request the batch merges, use [`git-refs`](#git-refs).
 
 ```yaml
 steps:
@@ -307,7 +341,7 @@ itself, or `${NAME}` to interpolate it at upload.
 
 | Property | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `action` | yes | — | `junit-process`, `scopes`, `scopes-git-refs`, or `scopes-upload` |
+| `action` | yes | — | `git-refs`, `junit-process`, `scopes`, `scopes-git-refs`, or `scopes-upload` |
 | `token` | no | — | Mergify token taken from plugin config. Plugin config is stored with the pipeline, so only set this to a value that is not a secret, such as a mock token. Setting it warns on every build, and a value starting with `$` is rejected. See [Authentication](#authentication) |
 | `report_path` | for junit-process | — | Glob path to JUnit XML files |
 | `scopes` | no | — | Comma-separated list of scopes. With `scopes`, they are added to the scopes detected from the changed files and sent in the same report. Mergify adds them only if `scopes.source` declares `manual: null` beside `files`, and the merge queue then waits for the report of each pull request it queues. With `files` alone, Mergify ignores them and uses the file filters only. With `scopes-upload`, they are the scopes sent; if not set, `scopes-upload` reads from `mergify-ci.scopes` meta-data |
@@ -342,7 +376,7 @@ Supported platforms: Linux (x86_64, aarch64) and macOS (x86_64, aarch64).
 - `curl` (to download the installer and the binary)
 - `tar` (to extract the binary)
 - `sha256sum` or `shasum` (to verify the binary checksum)
-- `jq` (for JSON processing in `scopes-upload`)
+- `jq` (for JSON processing in `git-refs` and `scopes-upload`)
 
 ## Development
 
@@ -356,11 +390,15 @@ exit 127.
 bats tests/
 ```
 
+`tests/queue-base.bats` downloads the plugin's default `mergify-cli` and runs
+it on a local repository, so it needs the network and `git`. Set
+`SKIP_REAL_CLI=1` to skip it.
+
 To run the hooks on bash 3.2, the macOS system bash, the way CI does:
 
 ```bash
 docker run --rm -v "$PWD:/plugin:ro" -w /plugin bash:3.2 sh -c \
-  'apk add --no-cache bats jq && PATH="/bin:$PATH" PLUGIN_BASH=/usr/local/bin/bash bats tests/'
+  'apk add --no-cache bats jq && PATH="/bin:$PATH" PLUGIN_BASH=/usr/local/bin/bash SKIP_REAL_CLI=1 bats tests/'
 ```
 
 CI runs them in GitHub Actions (`.github/workflows/ci.yaml`), which reports the

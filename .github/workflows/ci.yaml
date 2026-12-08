@@ -44,7 +44,9 @@ jobs:
   # on bash 5 and both die on 3.2. The official image has bash 3.2 at
   # /usr/local/bin, and the bats package pulls bash 5 in as /bin/bash. bats
   # runs on that one and PLUGIN_BASH runs the hooks on 3.2; why is in
-  # tests/helpers/stub.bash.
+  # tests/helpers/stub.bash. SKIP_REAL_CLI skips tests/queue-base.bats: the
+  # mergify-cli Linux binary needs glibc, which Alpine lacks, so the job above
+  # runs it alone.
   bats-bash-3:
     timeout-minutes: 5
     runs-on: ubuntu-26.04
@@ -57,7 +59,7 @@ jobs:
             bash:3.2@sha256:2556c2da19c32c1614d318645c73a7bf64d38be21cf69e98e3ca51f053983719 \
             sh -ec '
               apk add --no-cache bats jq || apk add --no-cache bats jq
-              PATH="/bin:$PATH" PLUGIN_BASH=/usr/local/bin/bash bats --print-output-on-failure tests/
+              PATH="/bin:$PATH" PLUGIN_BASH=/usr/local/bin/bash SKIP_REAL_CLI=1 bats --print-output-on-failure tests/
             '
 
   # Stable check name for .mergify.yml's `check-success=ci-gate`, so the merge
