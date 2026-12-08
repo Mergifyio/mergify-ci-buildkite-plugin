@@ -153,3 +153,32 @@ resolve_token() {
 resolve_api_url() {
   plugin_config "$1" MERGIFY_API_URL "${MERGIFY_API_URL:-https://api.mergify.com}"
 }
+
+# Succeeds when the installed mergify-cli has `ci git-refs --for-scopes`, which
+# 2026.11.20 added: an older one refuses the flag. Only an option line counts,
+# as the help's description mentions the flag too.
+git_refs_has_for_scopes() {
+  local help
+  help="$(mergify ci git-refs --help)" || return 1
+  grep -qE -- '^[[:space:]]*(-[[:alnum:]], )?--for-scopes([[:space:]]|$)' <<<"$help"
+}
+
+# Make a directory of the job's own for the files the step hands the CLI, into
+# the variable named <var>, removed when the hook's shell exits however it
+# exits. It goes under TMPDIR, or under /tmp, where the step's files went
+# before, when TMPDIR is unset, empty or not a directory: mktemp names it, so
+# no other job on the agent's host writes to it even there. Once per hook: the
+# trap replaces the one a previous call set.
+make_work_dir() {
+  local __tmp="${TMPDIR:-}" __dir
+  if [[ ! -d "$__tmp" ]]; then
+    __tmp=/tmp
+  fi
+  __dir="$(mktemp -d "${__tmp}/mergify-ci.XXXXXX")"
+  # The path is expanded now, as <var> may be a local gone by then. errexit
+  # still holds in the trap: `|| true` keeps a failed cleanup from failing a
+  # step that did its work.
+  # shellcheck disable=SC2064
+  trap "rm -rf -- $(printf '%q' "$__dir") || true" EXIT
+  printf -v "$1" '%s' "$__dir"
+}
