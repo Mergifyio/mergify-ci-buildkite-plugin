@@ -8,42 +8,123 @@ setup() {
   stub_curl_install
 }
 
-@test "environment: installs the pinned default when version is unset" {
+@test "environment: installs the pinned default with its release's install.sh when version is unset" {
   run bash hooks/environment
 
   [ "$status" -eq 0 ]
   # Read the default straight from the hook so this stays green when Renovate
   # bumps DEFAULT_MERGIFY_CLI_VERSION.
   default="$(grep -oE 'DEFAULT_MERGIFY_CLI_VERSION="[^"]+"' hooks/environment | cut -d'"' -f2)"
-  grep -q -- "raw.githubusercontent.com/Mergifyio/mergify-cli/${default}/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
+  grep -q -- " https://github.com/Mergifyio/mergify-cli/releases/download/${default}/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
   [[ "$output" == *"installed MERGIFY_VERSION=${default}"* ]]
 }
 
-@test "environment: installs latest from main when version is 'latest'" {
+@test "environment: installs latest with the install.sh of the release it resolves to" {
   export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="latest"
+  export CURL_STUB_LATEST="2027.1.1"
 
   run bash hooks/environment
 
   [ "$status" -eq 0 ]
-  grep -q -- "raw.githubusercontent.com/Mergifyio/mergify-cli/main/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
-  [[ "$output" == *"installed MERGIFY_VERSION=latest"* ]]
+  grep -q -- " https://github.com/Mergifyio/mergify-cli/releases/latest/download/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
+  grep -q -- " https://github.com/Mergifyio/mergify-cli/releases/download/2027.1.1/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
+  [ "$(grep -c raw.githubusercontent.com "${BATS_TEST_TMPDIR}/curl.log")" -eq 0 ]
+  # Pinned to the resolved release, so install.sh does not look latest up again.
+  [[ "$output" == *"installed MERGIFY_VERSION=2027.1.1"* ]]
 }
 
-@test "environment: pins install.sh and version to the requested release" {
+@test "environment: fails when latest does not resolve to a release" {
+  export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="latest"
+  export CURL_STUB_LATEST="not/a-tag"
+
+  run bash hooks/environment
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not resolve the latest mergify-cli release from https://github.com/Mergifyio/mergify-cli/releases/latest/download/install.sh"* ]]
+  [ ! -e "${MERGIFY_INSTALL_DIR}/mergify" ]
+}
+
+@test "environment: installs a pinned release with that release's install.sh" {
   export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="2026.6.15.1"
 
   run bash hooks/environment
 
   [ "$status" -eq 0 ]
-  grep -q -- "raw.githubusercontent.com/Mergifyio/mergify-cli/2026.6.15.1/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
+  grep -q -- " https://github.com/Mergifyio/mergify-cli/releases/download/2026.6.15.1/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
+  [ "$(grep -c raw.githubusercontent.com "${BATS_TEST_TMPDIR}/curl.log")" -eq 0 ]
   [[ "$output" == *"installed MERGIFY_VERSION=2026.6.15.1"* ]]
+}
+
+@test "environment: installs a release without an install.sh asset with the script at its tag" {
+  export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="2026.6.15.1"
+  export CURL_STUB_FAIL_URL="https://github.com/*"
+
+  run bash hooks/environment
+
+  [ "$status" -eq 0 ]
+  grep -q -- " https://raw.githubusercontent.com/Mergifyio/mergify-cli/refs/tags/2026.6.15.1/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
+  [[ "$output" == *"mergify-cli 2026.6.15.1 has no install.sh among its release assets"* ]]
+  [[ "$output" == *"installed MERGIFY_VERSION=2026.6.15.1"* ]]
+}
+
+@test "environment: installs latest with the script at its tag when the newest release has no install.sh asset" {
+  export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="latest"
+  export CURL_STUB_FAIL_URL="https://github.com/*"
+  export CURL_STUB_LATEST="2026.12.14"
+
+  run bash hooks/environment
+
+  [ "$status" -eq 0 ]
+  grep -q -- " https://raw.githubusercontent.com/Mergifyio/mergify-cli/refs/tags/2026.12.14/install.sh$" "${BATS_TEST_TMPDIR}/curl.log"
+  [[ "$output" == *"installed MERGIFY_VERSION=2026.12.14"* ]]
+}
+
+@test "environment: fails naming both URLs when neither serves install.sh" {
+  export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="2026.99.1"
+  export CURL_STUB_FAIL_URL="*"
+
+  run bash hooks/environment
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Neither https://github.com/Mergifyio/mergify-cli/releases/download/2026.99.1/install.sh nor https://raw.githubusercontent.com/Mergifyio/mergify-cli/refs/tags/2026.99.1/install.sh exists"* ]]
+  [ ! -e "${MERGIFY_INSTALL_DIR}/mergify" ]
+}
+
+@test "environment: does not fall back to the tag when the release download fails otherwise" {
+  export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="2026.6.15.1"
+  export CURL_STUB_FAIL_URL="*"
+  export CURL_STUB_FAIL_STATUS="502"
+
+  run bash hooks/environment
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not download https://github.com/Mergifyio/mergify-cli/releases/download/2026.6.15.1/install.sh (HTTP 502)"* ]]
+  [ "$(grep -c raw.githubusercontent.com "${BATS_TEST_TMPDIR}/curl.log")" -eq 0 ]
+  [ ! -e "${MERGIFY_INSTALL_DIR}/mergify" ]
+}
+
+@test "environment: does not run an install.sh curl failed to download, whatever status it got" {
+  export BUILDKITE_PLUGIN_MERGIFY_CI_MERGIFY_CLI_VERSION="2026.6.15.1"
+  export CURL_STUB_EXIT="18"
+
+  run bash hooks/environment
+
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"Could not download https://github.com/Mergifyio/mergify-cli/releases/download/2026.6.15.1/install.sh (curl exit 18)"* ]]
+  [[ "$output" != *"installed MERGIFY_VERSION"* ]]
 }
 
 @test "environment: fails when the binary is not installed" {
   # curl that downloads an installer doing nothing — no mergify binary appears.
   cat > "${BATS_TEST_TMPDIR}/stubs/curl" <<'STUB'
 #!/bin/bash
-echo ':'
+while (($# > 1)); do
+  if [[ "$1" == -o ]]; then
+    printf ':\n' > "$2"
+  fi
+  shift
+done
+printf '200'
 STUB
   chmod +x "${BATS_TEST_TMPDIR}/stubs/curl"
 
