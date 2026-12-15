@@ -1,0 +1,6 @@
+Revision history for #118:
+
+rev 2 (rebase) 2026-12-15 18:34 UTC
+rev 1 (initial) 2026-12-15 18:34 UTC
+
+<!-- mergify-revision-data: {"schema_version":1,"pull_number":118,"entries":[{"number":1,"change_type":"initial","old_sha":null,"new_sha":"e5f6d858115e8c94261eaa33a76b625e44153a1f","timestamp_iso":"2026-12-15T18:34:28Z","reason":"","replay_sha":null,"compare_url":null},{"number":2,"change_type":"rebase","old_sha":"e5f6d858115e8c94261eaa33a76b625e44153a1f","new_sha":"050d58e18e32e0ca92f90dc2b12ceadbe7238d04","timestamp_iso":"2026-12-15T18:34:28Z","reason":"","replay_sha":null,"compare_url":"https://github.com/Mergifyio/mergify-ci-buildkite-plugin/compare/e5f6d858115e8c94261eaa33a76b625e44153a1f...050d58e18e32e0ca92f90dc2b12ceadbe7238d04"}]} -->
