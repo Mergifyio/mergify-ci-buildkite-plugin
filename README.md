@@ -369,13 +369,16 @@ The `mergify-cli` writes Buildkite annotations (context: `mergify-ci-scopes`) sh
 ## Requirements
 
 `mergify-cli` is installed as a prebuilt binary (no Python required), downloaded
-and checksum-verified by the upstream [`install.sh`](https://github.com/Mergifyio/mergify-cli/blob/main/install.sh).
+and verified by the [`install.sh`](https://github.com/Mergifyio/mergify-cli/releases/latest/download/install.sh)
+that the release it installs ships among its assets. A release older than that
+asset installs with the script at its tag.
 Supported platforms: Linux (x86_64, aarch64) and macOS (x86_64, aarch64).
 
 - `bash` 3.2 or later, so the system bash of macOS agents works
 - `curl` (to download the installer and the binary)
 - `tar` (to extract the binary)
 - `sha256sum` or `shasum` (to verify the binary checksum)
+- `openssl` (to verify the release's signature on its checksums)
 - `jq` (for JSON processing in `git-refs` and `scopes-upload`)
 
 ## Development

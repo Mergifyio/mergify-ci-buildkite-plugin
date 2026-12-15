@@ -35,26 +35,54 @@ STUB
   export PATH="${stub_dir}:${PATH}"
 }
 
-# Stub `curl` for the environment hook. Records argv to curl.log, then prints a
-# fake install.sh on stdout. When the hook pipes it to `sh`, the script installs
-# a `mergify` stub into MERGIFY_INSTALL_DIR and echoes the MERGIFY_VERSION the
-# hook exported, so tests can assert both the install.sh URL and the version.
+# Stub `curl` for the environment hook. Records argv to curl.log and answers as
+# `curl -o FILE -w '%{http_code}' URL` does: it writes a fake install.sh to FILE
+# and prints 200. The script installs a `mergify` stub into MERGIFY_INSTALL_DIR
+# and echoes the MERGIFY_VERSION the hook exported, so tests can assert both the
+# install.sh URL and the version.
+# A URL matching the glob in CURL_STUB_FAIL_URL answers CURL_STUB_FAIL_STATUS
+# (404 by default) instead. CURL_STUB_EXIT makes curl exit with that code after
+# printing 200, as it does on a cut-off body. releases/latest/download/ prints,
+# as `-w '%{redirect_url}'` does, the download URL of the release
+# CURL_STUB_LATEST names.
 stub_curl_install() {
   local stub_dir="${BATS_TEST_TMPDIR}/stubs"
   mkdir -p "$stub_dir"
   # Fully-quoted heredoc: nothing expands at stub-creation time. The inner
-  # 'SCRIPT' heredoc keeps ${MERGIFY_*} literal on stdout so they expand only
-  # in the `sh` that consumes the piped installer.
+  # 'SCRIPT' heredoc keeps ${MERGIFY_*} literal in the written installer so
+  # they expand only in the `sh` that runs it.
   cat > "${stub_dir}/curl" <<'STUB'
 #!/bin/bash
 echo "$@" >> "${BATS_TEST_TMPDIR}/curl.log"
-cat <<'SCRIPT'
+url="${!#}"
+out=/dev/null
+while (($# > 1)); do
+  if [[ "$1" == -o ]]; then
+    out="$2"
+  fi
+  shift
+done
+latest="https://github.com/Mergifyio/mergify-cli/releases/latest/download/"
+if [[ "$url" == "$latest"* ]]; then
+  printf 'https://github.com/Mergifyio/mergify-cli/releases/download/%s/%s' \
+    "${CURL_STUB_LATEST:-2026.12.14}" "${url#"$latest"}"
+  exit 0
+fi
+# shellcheck disable=SC2053 # the right side is a glob on purpose
+if [[ -n "${CURL_STUB_FAIL_URL:-}" && "$url" == $CURL_STUB_FAIL_URL ]]; then
+  printf 'Not Found' > "$out"
+  printf '%s' "${CURL_STUB_FAIL_STATUS:-404}"
+  exit 0
+fi
+cat > "$out" <<'SCRIPT'
 #!/bin/sh
 mkdir -p "${MERGIFY_INSTALL_DIR}"
 printf '#!/bin/bash\necho "mergify-cli 0.0.0-stub"\n' > "${MERGIFY_INSTALL_DIR}/mergify"
 chmod +x "${MERGIFY_INSTALL_DIR}/mergify"
 echo "installed MERGIFY_VERSION=${MERGIFY_VERSION}"
 SCRIPT
+printf '200'
+exit "${CURL_STUB_EXIT:-0}"
 STUB
   chmod +x "${stub_dir}/curl"
   export PATH="${stub_dir}:${PATH}"

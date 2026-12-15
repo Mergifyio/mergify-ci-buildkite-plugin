@@ -22,14 +22,28 @@ DEFAULT_MERGIFY_CLI_VERSION="2026.12.11"
 # release; anything else (including the default above) pins that exact tag.
 plugin_config CLI_VERSION MERGIFY_CLI_VERSION "$DEFAULT_MERGIFY_CLI_VERSION"
 
-# Install from the upstream prebuilt-binary installer. We fetch install.sh from
-# the same git ref as the requested release so the script and the release assets
-# always agree on the asset-naming convention (it changed across releases). For
-# "latest" we use main and let install.sh resolve the newest tag itself.
+RELEASES_URL="https://github.com/Mergifyio/mergify-cli/releases"
+
+# curl, retried the way install.sh retries its own downloads: GitHub's release
+# downloads fail now and then for minutes at a time. No --fail: the callers
+# read a 404 off the status -w prints, and treat any curl error as a failure,
+# a cut-off body or a full disk included, whatever status it got.
+curl_github() {
+  curl -sS --retry 8 --retry-max-time 300 --connect-timeout 10 \
+    --speed-limit 1024 --speed-time 30 "$@"
+}
+
+# Resolve "latest" once, to the release its install.sh download redirects to,
+# so install.sh and the binary it installs come from the same release.
 if [[ "$CLI_VERSION" == "latest" ]]; then
-  INSTALL_REF="main"
-else
-  INSTALL_REF="$CLI_VERSION"
+  LATEST_URL="${RELEASES_URL}/latest/download/install.sh"
+  REDIRECT_URL="$(curl_github -o /dev/null -w '%{redirect_url}' "$LATEST_URL")" || REDIRECT_URL=""
+  CLI_VERSION="${REDIRECT_URL#"${RELEASES_URL}/download/"}"
+  CLI_VERSION="${CLI_VERSION%/install.sh}"
+  if [[ -z "$CLI_VERSION" || "$CLI_VERSION" == */* ]]; then
+    log_error "Could not resolve the latest mergify-cli release from ${LATEST_URL}."
+    exit 1
+  fi
 fi
 export MERGIFY_VERSION="$CLI_VERSION"
 
@@ -38,7 +52,46 @@ export MERGIFY_VERSION="$CLI_VERSION"
 export MERGIFY_INSTALL_DIR="${MERGIFY_INSTALL_DIR:-$HOME/.local/bin}"
 export PATH="$MERGIFY_INSTALL_DIR:$PATH"
 
-curl -fsSL "https://raw.githubusercontent.com/Mergifyio/mergify-cli/${INSTALL_REF}/install.sh" | sh
+make_work_dir WORK_DIR
+INSTALL_SH="${WORK_DIR}/install.sh"
+
+# Download $1 into INSTALL_SH, setting FETCH_RESULT to "HTTP <status>", or to
+# "curl exit <code>" when curl failed.
+download_install_sh() {
+  local rc=0
+  FETCH_RESULT="HTTP $(curl_github -o "$INSTALL_SH" -w '%{http_code}' "$1")" || rc=$?
+  if ((rc != 0)); then
+    FETCH_RESULT="curl exit ${rc}"
+  fi
+  [[ "$FETCH_RESULT" == "HTTP 200" ]]
+}
+
+# Install with the release's own install.sh, an asset of the immutable release,
+# so the script and the release assets agree on the asset-naming convention (it
+# changed across releases) and nobody who can push to mergify-cli can change
+# the script every agent runs.
+ASSET_URL="${RELEASES_URL}/download/${CLI_VERSION}/install.sh"
+if ! download_install_sh "$ASSET_URL"; then
+  if [[ "$FETCH_RESULT" != "HTTP 404" ]]; then
+    log_error "Could not download ${ASSET_URL} (${FETCH_RESULT})."
+    exit 1
+  fi
+  # A release published before install.sh became one of its assets has none:
+  # take the script at the release's tag. refs/tags/, because a bare name
+  # resolves to a branch of the same name first.
+  TAG_URL="https://raw.githubusercontent.com/Mergifyio/mergify-cli/refs/tags/${CLI_VERSION}/install.sh"
+  log_info "mergify-cli ${CLI_VERSION} has no install.sh among its release assets, installing with ${TAG_URL}"
+  if ! download_install_sh "$TAG_URL"; then
+    if [[ "$FETCH_RESULT" == "HTTP 404" ]]; then
+      log_error "Neither ${ASSET_URL} nor ${TAG_URL} exists: ${CLI_VERSION} is not a mergify-cli release that ships install.sh."
+    else
+      log_error "Could not download ${TAG_URL} (${FETCH_RESULT})."
+    fi
+    exit 1
+  fi
+fi
+
+sh "$INSTALL_SH"
 
 # Verify installation (install.sh already printed the version above).
 if ! command -v mergify &>/dev/null; then
