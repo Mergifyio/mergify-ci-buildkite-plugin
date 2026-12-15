@@ -11,8 +11,12 @@ shared:
     - check-success=ci-gate
   default_review_cond: &DefaultReviewCond
     - "#approved-reviews-by>=1"
-    - author = dependabot[bot]
-    - author = renovate[bot]
+    # The release job holds the release App's key.
+    - and:
+        - or:
+            - author = dependabot[bot]
+            - author = renovate[bot]
+        - -files = .github/workflows/release.yaml
 
 queue_rules:
   - name: dependencies
@@ -37,8 +41,11 @@ queue_rules:
 pull_request_rules:
   - name: request review
     conditions:
-      - -author=dependabot[bot]
-      - -author=renovate[bot]
+      - or:
+          - and:
+              - -author=dependabot[bot]
+              - -author=renovate[bot]
+          - files = .github/workflows/release.yaml
       - -merged
       - -closed
       - "#approved-reviews-by=0"
