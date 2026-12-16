@@ -5,8 +5,8 @@ on:
   push:
     branches:
       - main
-  # Dry run: prints the release a push of the dispatched ref would cut, and
-  # creates nothing.
+  # Dry run: prints the release main would cut, and creates nothing. The
+  # `release` environment refuses a dispatch on any other ref.
   workflow_dispatch:
 
 concurrency:
@@ -17,14 +17,23 @@ jobs:
   release:
     timeout-minutes: 5
     runs-on: ubuntu-26.04
-    permissions:
-      contents: write
+    # Only main deploys to it, and only its App may push a tag of this
+    # repository: a branch's workflow can neither read the key nor cut a tag.
+    environment: release
     env:
-      GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
     steps:
+      - name: Mint the release App's token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Release the default mergify-cli version if no release installs it
         env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' }}
         run: |
           set -euo pipefail
@@ -69,7 +78,7 @@ jobs:
           # On an existing tag the API ignores --target and publishes the
           # release on whatever commit that tag points at.
           if gh api "repos/$REPO/git/ref/tags/$next" > /dev/null 2>&1; then
-            echo "::error::Tag $next exists without a published release: publish or delete it"
+            echo "::error::Tag $next exists without a published release: publish one on it"
             exit 1
           fi
 
