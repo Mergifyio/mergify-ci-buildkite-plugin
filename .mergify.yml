@@ -13,7 +13,6 @@ shared:
     - "#approved-reviews-by>=1"
     - author = dependabot[bot]
     - author = renovate[bot]
-    - author = mergify-ci-bot
 
 queue_rules:
   - name: dependencies
@@ -40,7 +39,6 @@ pull_request_rules:
     conditions:
       - -author=dependabot[bot]
       - -author=renovate[bot]
-      - -author=mergify-ci-bot
       - -merged
       - -closed
       - "#approved-reviews-by=0"
