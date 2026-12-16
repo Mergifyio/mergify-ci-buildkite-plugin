@@ -9,14 +9,12 @@ extends: .github
 shared:
   check_runs: &CheckRuns
     - check-success=ci-gate
-  default_review_cond: &DefaultReviewCond
-    - "#approved-reviews-by>=1"
-    # The release job holds the release App's key.
+  # The release job holds the release App's key.
+  needs_review_cond: &NeedsReviewCond
     - and:
-        - or:
-            - author = dependabot[bot]
-            - author = renovate[bot]
-        - -files = .github/workflows/release.yaml
+        - -author = dependabot[bot]
+        - -author = renovate[bot]
+    - files = .github/workflows/release.yaml
 
 queue_rules:
   - name: dependencies
@@ -41,14 +39,10 @@ queue_rules:
 pull_request_rules:
   - name: request review
     conditions:
-      - or:
-          - and:
-              - -author=dependabot[bot]
-              - -author=renovate[bot]
-          - files = .github/workflows/release.yaml
+      - or: *NeedsReviewCond
       - -merged
       - -closed
-      - "#approved-reviews-by=0"
+      - -approved-reviews-by = @devs
       - "#changes-requested-reviews-by=0"
       - review-requested!=@devs
     actions:
@@ -62,9 +56,12 @@ merge_protections:
     success_conditions:
       - and: *CheckRuns
   - name: 👀 Review Requirements
-    if: []
+    # In `if`, read off each pull request: a success condition reads `files` across a whole batch.
+    if:
+      - or: *NeedsReviewCond
     success_conditions:
-      - or: *DefaultReviewCond
+      # `#approved-reviews-by` would count a bot's approval too.
+      - approved-reviews-by = @devs
 
 merge_queue:
   max_parallel_checks: 5
