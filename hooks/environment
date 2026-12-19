@@ -16,7 +16,7 @@ log_info "Installing mergify-cli..."
 # build. Renovate keeps this pinned current, and a change to it on main cuts the
 # next plugin release (.github/workflows/release.yaml reads this assignment).
 # renovate: datasource=github-releases depName=Mergifyio/mergify-cli versioning=pep440
-DEFAULT_MERGIFY_CLI_VERSION="2026.12.11"
+DEFAULT_MERGIFY_CLI_VERSION="2026.12.19"
 
 # Resolve the requested release. An explicit "latest" installs the newest
 # release; anything else (including the default above) pins that exact tag.
@@ -56,10 +56,11 @@ make_work_dir WORK_DIR
 INSTALL_SH="${WORK_DIR}/install.sh"
 
 # Download $1 into INSTALL_SH, setting FETCH_RESULT to "HTTP <status>", or to
-# "curl exit <code>" when curl failed.
+# "curl exit <code>" when curl failed. -L: GitHub redirects a release asset's
+# URL to the storage that serves it.
 download_install_sh() {
   local rc=0
-  FETCH_RESULT="HTTP $(curl_github -o "$INSTALL_SH" -w '%{http_code}' "$1")" || rc=$?
+  FETCH_RESULT="HTTP $(curl_github -L -o "$INSTALL_SH" -w '%{http_code}' "$1")" || rc=$?
   if ((rc != 0)); then
     FETCH_RESULT="curl exit ${rc}"
   fi
