@@ -36,15 +36,16 @@ STUB
 }
 
 # Stub `curl` for the environment hook. Records argv to curl.log and answers as
-# `curl -o FILE -w '%{http_code}' URL` does: it writes a fake install.sh to FILE
-# and prints 200. The script installs a `mergify` stub into MERGIFY_INSTALL_DIR
-# and echoes the MERGIFY_VERSION the hook exported, so tests can assert both the
-# install.sh URL and the version.
+# `curl -L -o FILE -w '%{http_code}' URL` does: it writes a fake install.sh to
+# FILE and prints 200. The script installs a `mergify` stub into
+# MERGIFY_INSTALL_DIR and echoes the MERGIFY_VERSION the hook exported, so tests
+# can assert both the install.sh URL and the version.
+# Without -L, a release asset's URL answers as GitHub does, 302 and no script.
 # A URL matching the glob in CURL_STUB_FAIL_URL answers CURL_STUB_FAIL_STATUS
 # (404 by default) instead. CURL_STUB_EXIT makes curl exit with that code after
 # printing 200, as it does on a cut-off body. releases/latest/download/ prints,
 # as `-w '%{redirect_url}'` does, the download URL of the release
-# CURL_STUB_LATEST names.
+# CURL_STUB_LATEST names, or nothing with -L, which leaves no redirect to report.
 stub_curl_install() {
   local stub_dir="${BATS_TEST_TMPDIR}/stubs"
   mkdir -p "$stub_dir"
@@ -56,22 +57,31 @@ stub_curl_install() {
 echo "$@" >> "${BATS_TEST_TMPDIR}/curl.log"
 url="${!#}"
 out=/dev/null
+follow_redirects=false
 while (($# > 1)); do
-  if [[ "$1" == -o ]]; then
-    out="$2"
-  fi
+  case "$1" in
+    -o) out="$2" ;;
+    -L) follow_redirects=true ;;
+  esac
   shift
 done
 latest="https://github.com/Mergifyio/mergify-cli/releases/latest/download/"
 if [[ "$url" == "$latest"* ]]; then
-  printf 'https://github.com/Mergifyio/mergify-cli/releases/download/%s/%s' \
-    "${CURL_STUB_LATEST:-2026.12.14}" "${url#"$latest"}"
+  if [[ "$follow_redirects" == false ]]; then
+    printf 'https://github.com/Mergifyio/mergify-cli/releases/download/%s/%s' \
+      "${CURL_STUB_LATEST:-2026.12.14}" "${url#"$latest"}"
+  fi
   exit 0
 fi
 # shellcheck disable=SC2053 # the right side is a glob on purpose
 if [[ -n "${CURL_STUB_FAIL_URL:-}" && "$url" == $CURL_STUB_FAIL_URL ]]; then
   printf 'Not Found' > "$out"
   printf '%s' "${CURL_STUB_FAIL_STATUS:-404}"
+  exit 0
+fi
+if [[ "$url" == https://github.com/* && "$follow_redirects" == false ]]; then
+  : > "$out"
+  printf '302'
   exit 0
 fi
 cat > "$out" <<'SCRIPT'
